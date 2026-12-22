@@ -1,0 +1,28 @@
+{
+  "name": "codex-ui-optimizer",
+  "version": "0.2.0",
+  "description": "Codex 界面优化器：给 Codex 桌面版输入框底栏加常用按钮和技能下拉菜单，并自动把技能翻译成中文",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "codex-ui": "bin/codex-ui"
+  },
+  "scripts": {
+    "start": "bin/codex-ui start",
+    "check": "node --check src/companion.mjs && node --check src/translate.mjs && node --check src/inject.js && bash -n bin/codex-ui"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "darwin"
+  ],
+  "keywords": [
+    "codex",
+    "openai",
+    "chinese",
+    "localization",
+    "macos"
+  ]
+}
