@@ -103,6 +103,8 @@
   .cqb-btn[aria-expanded=true] .cqb-chev{transform:rotate(180deg)}
   .cqb-logo-btn{padding:0;width:var(--spacing-token-button-composer,28px);justify-content:center}
   .cqb-logo-btn img{width:18px;height:18px;border-radius:5px;object-fit:cover;display:block}
+  .cqb-bar.cqb-compact .cqb-label{display:none}
+  .cqb-bar.cqb-compact .cqb-btn:not(.cqb-skill-btn){padding:0;width:var(--spacing-token-button-composer,28px);justify-content:center}
   @container composer-footer (max-width: 520px){
     .cqb-bar .cqb-label{display:none}
     .cqb-bar .cqb-btn:not(.cqb-skill-btn){padding:0;width:var(--spacing-token-button-composer,28px);justify-content:center}
@@ -637,7 +639,9 @@
     return out;
   }
 
+  let destroyed = false;
   function mount() {
+    if (destroyed) return;
     // 状态卡片里隐藏「会话」「聊天」两行 ID
     const cards = statusCards();
     for (const c of cards) for (const row of c.grid.children) {
@@ -655,6 +659,9 @@
       let bar = host.querySelector(':scope > .cqb-bar');
       if (!bar) { bar = buildBar(); host.appendChild(bar); }
       else if (host.lastElementChild !== bar) host.appendChild(bar);
+      fitBar(bar);
+      const footer = resizeObs && bar.closest('[data-composer-footer-responsive]');
+      if (footer) for (const b of footer.querySelectorAll('button')) if (!watched.has(b) && !b.closest('[data-composer-leading-controls]')) { watched.add(b); resizeObs.observe(b); }
       // 目标模式：隐藏原生标签和它前面的分隔线，由快捷栏的「目标」按钮显示按下状态
       const goalBtn = bar.querySelector('[data-cmd="goal"]');
       if (goalBtn) {
@@ -674,6 +681,21 @@
         // 底栏里没有「目标」按钮时，原生标签要显示出来
         for (const c of host.children) if (c.hasAttribute('data-cqb-hidden')) c.removeAttribute('data-cqb-hidden');
       }
+    }
+  }
+
+  // 按钮多、窗口窄时，碰到右边的原生控件（模型、麦克风、发送）就自动收成纯图标；
+  // 记下展开时的宽度，空间足够（多留 16px）才重新展开，避免在临界宽度来回切换
+  function fitBar(bar) {
+    const footer = bar.closest('[data-composer-footer-responsive]');
+    if (!footer) return;
+    const trail = [...footer.querySelectorAll('button')].filter((b) => !b.closest('[data-composer-leading-controls]') && b.offsetWidth > 0);
+    const limit = trail.length ? Math.min(...trail.map((b) => b.getBoundingClientRect().left)) - 6 : footer.getBoundingClientRect().right;
+    const r = bar.getBoundingClientRect();
+    if (!bar.classList.contains('cqb-compact')) {
+      if (r.right > limit) { bar.__fullW = r.width; bar.classList.add('cqb-compact'); }
+    } else if (bar.__fullW && r.left + bar.__fullW + 16 <= limit) {
+      bar.classList.remove('cqb-compact');
     }
   }
 
@@ -736,7 +758,7 @@
     spanel.setAttribute('role', 'dialog');
     spanel.setAttribute('aria-label', '界面优化器设置');
     document.body.appendChild(spanel);
-    sstate = { btn, root: composerRootOf(btn), available: null, loading: false };
+    sstate = { btn, root: composerRootOf(btn), available: cmdCatalog, loading: false };
     btn.setAttribute('aria-expanded', 'true');
     renderSettings();
     document.addEventListener('mousedown', onSetDocDown, true);
@@ -777,6 +799,7 @@
   }
 
   const NO_BUTTON = new Set(['delete']);
+  let cmdCatalog = null; // 读到过的「/」菜单全部命令，下次打开面板直接用
   // 从原生「/」菜单读出全部命令（只读不选，草稿会保留）
   async function loadCommands() {
     if (!sstate || sstate.loading) return;
@@ -801,7 +824,7 @@
     });
     if (!sstate) return;
     sstate.loading = false;
-    if (got && got.length) sstate.available = [{ id: SKILLS_ID, label: '技能 ▾', title: '可搜索的技能下拉菜单' }, ...got];
+    if (got && got.length) sstate.available = cmdCatalog = [{ id: SKILLS_ID, label: '技能 ▾', title: '可搜索的技能下拉菜单' }, ...got];
     else toast('没能读取命令列表，请稍后再试', sstate.btn);
     renderSettings();
   }
@@ -865,7 +888,11 @@
 
   let raf = 0;
   // 用 setTimeout 而不是 requestAnimationFrame：窗口被遮挡时 rAF 会暂停，按钮状态就不会刷新
-  const observer = new MutationObserver(() => { if (!raf) raf = setTimeout(() => { raf = 0; try { mount(); } catch (e) { console.warn('[codex-ui]', e); } }, 16); });
+  const observer = new MutationObserver(() => { if (!raf && !destroyed) raf = setTimeout(() => { raf = 0; try { mount(); } catch (e) { console.warn('[codex-ui]', e); } }, 16); });
+  const onWinResize = () => { if (!raf && !destroyed) raf = setTimeout(() => { raf = 0; try { mount(); } catch (e) { console.warn('[codex-ui]', e); } }, 16); };
+  // 右侧原生控件（模型名有收起/展开动画）尺寸变化时重新判断要不要收成图标
+  const resizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(onWinResize) : null;
+  const watched = new WeakSet();
   let styleEl = null;
 
   function start() {
@@ -874,6 +901,7 @@
     styleEl.textContent = CSS;
     (document.head || document.documentElement).appendChild(styleEl);
     observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', onWinResize);
     mount();
     bridge({ type: 'hello', version: VERSION });
   }
@@ -890,7 +918,11 @@
     refreshSkills() { skillCache.at = 0; },
     onSettings(s) { if (s) applySettings(s); },
     destroy() {
+      destroyed = true;
+      clearTimeout(raf); raf = 0;
+      if (resizeObs) resizeObs.disconnect();
       observer.disconnect();
+      window.removeEventListener('resize', onWinResize);
       closePanel(false);
       closeSettings(false);
       document.querySelectorAll('.cqb-bar,.cqb-toast').forEach((n) => n.remove());
