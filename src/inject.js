@@ -2,7 +2,7 @@
 // 在输入框底栏加入常用斜杠命令按钮和一个技能下拉菜单。
 // 所有操作都走原生的「/」「$」菜单完成，不直接改动应用内部状态。
 (() => {
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const CFG = Object.assign({ buttons: ['status', 'goal', 'plan-mode'], skillButton: true, hideStatusIds: true }, window.__CQB_CONFIG || {});
   const BUILD = VERSION + '-' + (CFG.build || 'dev');
   if (window.__cqb && window.__cqb.build === BUILD) return 'already-injected';
@@ -20,6 +20,17 @@
     search: svg('<circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/>'),
     dot: svg('<circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/>'),
     close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>', 'class="cqb-x"'),
+    // 默认 logo：圆角方块里两条调节滑杆，代表「界面优化器」
+    logo: svg('<rect x="1.9" y="1.9" width="12.2" height="12.2" rx="3.4"/><path d="M4.6 6.1h6.8M4.6 9.9h6.8"/><circle cx="9.6" cy="6.1" r="1.45" fill="currentColor" stroke="none"/><circle cx="6.4" cy="9.9" r="1.45" fill="currentColor" stroke="none"/>'),
+    compress: svg('<path d="M8 1.8v4.4M5.9 4.2 8 6.2l2.1-2M8 14.2V9.8M5.9 11.8 8 9.8l2.1 2M2.5 8h11"/>'),
+    side: svg('<rect x="1.9" y="2.6" width="12.2" height="10.8" rx="2.4"/><path d="M9.6 2.6v10.8"/>'),
+    pencil: svg('<path d="M10.4 2.7a1.6 1.6 0 0 1 2.3 2.3l-7.6 7.6-3 .7.7-3z"/><path d="m9.2 3.9 2.3 2.3"/>'),
+    memory: svg('<path d="M4 2.2h8a.8.8 0 0 1 .8.8v10.6L8 10.9l-4.8 2.7V3a.8.8 0 0 1 .8-.8z"/>'),
+    brush: svg('<path d="M13.4 2.6 7.5 8.5"/><path d="M6.7 9.3c-1.6-.1-2.9 1-2.9 2.6 0 .9-.6 1.5-1.6 1.6 2.6 1.1 5.6.3 5.9-2.1z"/>'),
+    up: svg('<path d="M4.75 9.75 8 6.5l3.25 3.25"/>'),
+    down: svg('<path d="M4.75 6.5 8 9.75l3.25-3.25"/>'),
+    plus: svg('<path d="M8 3.5v9M3.5 8h9"/>'),
+    minus: svg('<path d="M3.5 8h9"/>'),
   };
 
   // 常用斜杠命令的中文名和图标；其它命令可在配置里用 {id,label} 自定义
@@ -27,17 +38,44 @@
     status: { label: '状态', title: '显示聊天 ID、上下文用量和速率限制', icon: ICON.gauge },
     goal: { label: '目标', title: '设置要持续追求的目标', icon: ICON.target },
     'plan-mode': { label: '计划', title: '使用“计划”技能', icon: ICON.bulb },
-    compact: { label: '压缩', title: '压缩此聊天的上下文', icon: ICON.dot },
-    side: { label: '侧边', title: '发起侧边聊天', icon: ICON.dot },
-    rename: { label: '重命名', title: '重命名当前聊天', icon: ICON.dot },
-    memories: { label: '记忆', title: '记忆', icon: ICON.dot },
-    sketch: { label: '绘图', title: '绘制草图', icon: ICON.dot },
+    compact: { label: '压缩', title: '压缩此聊天的上下文', icon: ICON.compress },
+    side: { label: '侧边', title: '发起侧边聊天', icon: ICON.side },
+    rename: { label: '重命名', title: '重命名当前聊天', icon: ICON.pencil },
+    memories: { label: '记忆', title: '查看和管理记忆', icon: ICON.memory },
+    sketch: { label: '绘图', title: '绘制草图', icon: ICON.brush },
   };
-  const commands = (CFG.buttons || []).map((b) => {
-    const id = typeof b === 'string' ? b : b.id;
-    const meta = CMD_META[id] || { label: id, title: '/' + id, icon: ICON.dot };
-    return { id, label: (typeof b === 'object' && b.label) || meta.label, title: meta.title, icon: meta.icon };
+  // ---------- 用户设置（底栏放哪些模块、顺序、logo） ----------
+  // 来源优先级：后台 ui.json（onSettings 推送）> 本地缓存 > 配置文件里的 buttons / skillButton
+  const SKILLS_ID = '$skills';
+  const SETTINGS_KEY = 'cqb.settings';
+  const defaultSettings = () => ({
+    buttons: [...(CFG.buttons || []), ...(CFG.skillButton !== false ? [SKILLS_ID] : [])],
+    hideStatusIds: CFG.hideStatusIds !== false,
+    logo: null,
   });
+  function normSettings(s) {
+    const d = defaultSettings();
+    if (!s || typeof s !== 'object') return d;
+    const seen = new Set();
+    const buttons = Array.isArray(s.buttons) ? s.buttons.filter((b) => {
+      const id = typeof b === 'string' ? b : b && b.id;
+      if (!id || typeof id !== 'string' || seen.has(id)) return false;
+      seen.add(id); return true;
+    }).slice(0, 20) : d.buttons;
+    const logo = typeof s.logo === 'string' && /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,/.test(s.logo) ? s.logo : null;
+    return { buttons, hideStatusIds: typeof s.hideStatusIds === 'boolean' ? s.hideStatusIds : d.hideStatusIds, logo };
+  }
+  let settings = normSettings(lsGetEarly(SETTINGS_KEY));
+  function lsGetEarly(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } }
+
+  const cmdOf = (b) => {
+    const id = typeof b === 'string' ? b : b.id;
+    const meta = CMD_META[id] || { label: (typeof b === 'object' && b.label) || id, title: (typeof b === 'object' && b.title) || '/' + id, icon: ICON.dot };
+    return { id, label: (typeof b === 'object' && b.label) || meta.label, title: meta.title, icon: meta.icon };
+  };
+  let commands = [];
+  const computeCommands = () => { commands = settings.buttons.filter((b) => (typeof b === 'string' ? b : b.id) !== SKILLS_ID).map(cmdOf); };
+  computeCommands();
 
   // ---------- 样式 ----------
   const CSS = `
@@ -63,10 +101,48 @@
   .cqb-skill-btn{gap:3px;padding-inline-end:6px}
   .cqb-chev{width:12px;height:12px;opacity:.8;transition:transform .15s}
   .cqb-btn[aria-expanded=true] .cqb-chev{transform:rotate(180deg)}
+  .cqb-logo-btn{padding:0;width:var(--spacing-token-button-composer,28px);justify-content:center}
+  .cqb-logo-btn img{width:18px;height:18px;border-radius:5px;object-fit:cover;display:block}
   @container composer-footer (max-width: 520px){
     .cqb-bar .cqb-label{display:none}
     .cqb-bar .cqb-btn:not(.cqb-skill-btn){padding:0;width:var(--spacing-token-button-composer,28px);justify-content:center}
   }
+
+  .cqb-panel.cqb-set{width:min(440px,calc(100vw - 24px));padding:6px 6px 8px}
+  .cqb-set .cqb-list{padding:0 2px}
+  .cqb-set-top{display:flex;align-items:center;gap:8px;padding:6px 8px 10px;margin-bottom:2px;border-bottom:1px solid var(--color-border,rgba(0,0,0,.08))}
+  .cqb-set-top strong{flex:1;font-size:14px;font-weight:600}
+  .cqb-link{border:0;background:transparent;color:var(--color-text-tertiary);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px;border-radius:6px}
+  .cqb-link:hover{color:var(--color-text);background:var(--color-background-secondary-ghost-hover)}
+  .cqb-item{display:flex;align-items:center;gap:8px;min-height:34px;padding:2px 4px 2px 8px;border-radius:10px}
+  .cqb-item:hover{background:var(--color-background-secondary-ghost-hover)}
+  .cqb-item>svg{flex-shrink:0;color:var(--color-text-tertiary)}
+  .cqb-item .cqb-t{flex-shrink:0;font-weight:500}
+  .cqb-item .cqb-d{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--color-text-tertiary)}
+  .cqb-ic{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;padding:0;border:0;border-radius:8px;
+    background:transparent;color:var(--color-text-tertiary);cursor:pointer}
+  .cqb-ic:hover:not(:disabled){background:var(--color-background-secondary-ghost-active,rgba(0,0,0,.08));color:var(--color-text)}
+  .cqb-ic:disabled{opacity:.3;cursor:default}
+  .cqb-ic.cqb-add{color:var(--color-text-accent,#0169cc)}
+  .cqb-tools{display:flex;gap:0;flex-shrink:0;opacity:.55;transition:opacity .1s}
+  .cqb-item:hover .cqb-tools,.cqb-item:focus-within .cqb-tools{opacity:1}
+  .cqb-logo-row{display:flex;align-items:center;gap:10px;padding:6px 8px}
+  .cqb-logo-prev{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9px;flex-shrink:0;
+    background:var(--color-background-secondary-ghost-hover);color:var(--color-text-secondary)}
+  .cqb-logo-prev img{width:22px;height:22px;border-radius:6px;object-fit:cover}
+  .cqb-logo-row .cqb-d{flex:1;font-size:12px;color:var(--color-text-tertiary)}
+  .cqb-pill{border:1px solid var(--color-border,rgba(0,0,0,.1));background:transparent;color:var(--color-text);font:inherit;font-size:12px;
+    padding:4px 10px;border-radius:9999px;cursor:pointer;white-space:nowrap}
+  .cqb-pill:hover{background:var(--color-background-secondary-ghost-hover)}
+  .cqb-check{display:flex;align-items:center;gap:8px;padding:8px 8px 4px;cursor:pointer;font-size:13px}
+  .cqb-check span{flex:1}
+  .cqb-check input{appearance:none;-webkit-appearance:none;position:relative;flex-shrink:0;width:30px;height:18px;margin:0;border-radius:9px;cursor:pointer;
+    background:color-mix(in oklab,var(--color-text,#1a1c1f) 18%,transparent);transition:background .15s}
+  .cqb-check input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;
+    box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+  .cqb-check input:checked{background:var(--color-text-accent,#0169cc)}
+  .cqb-check input:checked::after{transform:translateX(12px)}
+  .cqb-check input:focus-visible{outline:2px solid var(--color-text-accent,#0169cc);outline-offset:2px}
   html.cqb-hiding [data-composer-overlay-floating-ui]{opacity:0!important;pointer-events:none!important}
 
   .cqb-panel{position:fixed;z-index:2147483000;display:flex;flex-direction:column;box-sizing:border-box;
@@ -198,7 +274,9 @@
     if (!ce) { toast('找不到输入框'); return false; }
     if (busy) return false;
     const view = editorViewOf(ce);
-    const hasDraft = view ? !docIsEmpty(view.state.doc) : !!(ce.innerText || '').trim();
+    // 兜底判断时忽略 Codex 的灰色建议提示（inert 的 ProseMirror-widget），它不是草稿
+    const plainText = () => { const c = ce.cloneNode(true); c.querySelectorAll('.ProseMirror-widget,[inert]').forEach((n) => n.remove()); return c.textContent || ''; };
+    const hasDraft = view ? !docIsEmpty(view.state.doc) : !!plainText().trim();
     if (hasDraft && !view) { toast('输入框里有内容，请先清空再使用这个按钮', root.querySelector('.cqb-bar') || ce); return false; }
     busy = true;
     const html = document.documentElement;
@@ -494,17 +572,25 @@
     bar.className = 'cqb-bar';
     bar.setAttribute('data-cqb', VERSION);
     let html = '<span class="cqb-sep" aria-hidden="true"></span>';
-    for (const c of commands) {
+    for (const b of settings.buttons) {
+      const id = typeof b === 'string' ? b : b.id;
+      if (id === SKILLS_ID) {
+        html += `<button type="button" class="cqb-btn cqb-skill-btn" title="选择技能" aria-label="技能" aria-haspopup="dialog" aria-expanded="false">${ICON.spark}<span class="cqb-label">技能</span>${ICON.chevron}</button>`;
+        continue;
+      }
+      const c = cmdOf(b);
       const mode = c.id === 'goal';
       html += `<button type="button" class="cqb-btn" data-cmd="${esc(c.id)}"${mode ? ' data-mode=""' : ''} title="${esc(c.title)}" aria-label="${esc(c.label)}">${mode ? ICON.close : ''}${c.icon}<span class="cqb-label">${esc(c.label)}</span></button>`;
     }
-    if (CFG.skillButton !== false) html += `<button type="button" class="cqb-btn cqb-skill-btn" title="选择技能" aria-haspopup="dialog" aria-expanded="false">${ICON.spark}<span class="cqb-label">技能</span>${ICON.chevron}</button>`;
+    const logo = settings.logo ? `<img src="${esc(settings.logo)}" alt="">` : ICON.logo;
+    html += `<button type="button" class="cqb-btn cqb-logo-btn" title="界面优化器设置：添加或删减按钮、更换 logo" aria-label="界面优化器设置" aria-haspopup="dialog" aria-expanded="false">${logo}</button>`;
     bar.innerHTML = html;
     bar.addEventListener('mousedown', (e) => { if (e.target.closest('.cqb-btn')) e.preventDefault(); });
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('.cqb-btn');
       if (!b) return;
-      if (b.classList.contains('cqb-skill-btn')) { openPanel(b); return; }
+      if (b.classList.contains('cqb-skill-btn')) { closeSettings(false); openPanel(b); return; }
+      if (b.classList.contains('cqb-logo-btn')) { closePanel(false); openSettings(b); return; }
       const cmd = commands.find((c) => c.id === b.dataset.cmd);
       if (!cmd) return;
       if (cmd.id === 'status' && b.getAttribute('aria-pressed') === 'true') {
@@ -554,11 +640,11 @@
   function mount() {
     // 状态卡片里隐藏「会话」「聊天」两行 ID
     const cards = statusCards();
-    if (CFG.hideStatusIds !== false) {
-      for (const c of cards) for (const row of c.grid.children) {
-        const label = row.firstElementChild && row.firstElementChild.textContent.trim();
-        if (label && ID_ROW.test(label) && !row.hasAttribute('data-cqb-hidden')) row.setAttribute('data-cqb-hidden', '');
-      }
+    for (const c of cards) for (const row of c.grid.children) {
+      const label = row.firstElementChild && row.firstElementChild.textContent.trim();
+      if (!label || !ID_ROW.test(label)) continue;
+      if (settings.hideStatusIds && !row.hasAttribute('data-cqb-hidden')) row.setAttribute('data-cqb-hidden', '');
+      else if (!settings.hideStatusIds && row.hasAttribute('data-cqb-hidden')) row.removeAttribute('data-cqb-hidden');
     }
     const statusOpen = String(cards.some((c) => c.close && isVisible(c.box)));
     for (const b of document.querySelectorAll('.cqb-bar [data-cmd="status"]')) if (b.getAttribute('aria-pressed') !== statusOpen) b.setAttribute('aria-pressed', statusOpen);
@@ -584,8 +670,197 @@
           goalBtn.setAttribute('aria-pressed', active);
           goalBtn.title = chip ? '目标模式已开启（点击退出）' : CMD_META.goal.title;
         }
+      } else {
+        // 底栏里没有「目标」按钮时，原生标签要显示出来
+        for (const c of host.children) if (c.hasAttribute('data-cqb-hidden')) c.removeAttribute('data-cqb-hidden');
       }
     }
+  }
+
+  // ---------- 应用 / 保存设置 ----------
+  function applySettings(s, { save = false } = {}) {
+    const next = normSettings(s);
+    const same = JSON.stringify(next) === JSON.stringify(settings);
+    settings = next;
+    lsSet(SETTINGS_KEY, settings);
+    if (save) bridge({ type: 'saveSettings', settings });
+    if (same) return;
+    computeCommands();
+    closePanel(false);
+    document.querySelectorAll('.cqb-bar').forEach((n) => n.remove());
+    mount();
+    if (spanel) {
+      // 底栏重建后，设置面板改挂到新的 logo 按钮上
+      const nb = (sstate.root && sstate.root.querySelector('.cqb-logo-btn')) || document.querySelector('.cqb-logo-btn');
+      if (nb) { sstate.btn = nb; nb.setAttribute('aria-expanded', 'true'); }
+      renderSettings();
+    }
+  }
+
+  // ---------- 设置面板（点底栏最后的 logo 打开） ----------
+  let spanel = null;
+  let sstate = null; // {btn, root, available: [{id,label,title}] | null, loading}
+
+  function closeSettings(refocus) {
+    if (!spanel) return;
+    const st = sstate;
+    spanel.remove(); spanel = null; sstate = null;
+    document.querySelectorAll('.cqb-logo-btn[aria-expanded=true]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    document.removeEventListener('mousedown', onSetDocDown, true);
+    window.removeEventListener('resize', positionSettings);
+    document.removeEventListener('keydown', onSetKey, true);
+    if (refocus) { const ce = st.root && st.root.querySelector('[data-codex-composer="true"]'); if (ce) ce.focus(); }
+  }
+  const onSetDocDown = (e) => {
+    if (!spanel || spanel.contains(e.target) || e.target.closest('.cqb-logo-btn')) return;
+    closeSettings(false);
+  };
+  const onSetKey = (e) => { if (e.key === 'Escape' && spanel) { e.preventDefault(); e.stopPropagation(); closeSettings(true); } };
+
+  function positionSettings() {
+    if (!spanel) return;
+    const btn = document.querySelector('.cqb-logo-btn[aria-expanded=true]') || sstate.btn;
+    const surface = btn.closest('[data-composer-surface-variant]') || btn.closest('[data-composer-footer-responsive]') || btn;
+    const br = btn.getBoundingClientRect();
+    const sr = surface.getBoundingClientRect();
+    const w = spanel.offsetWidth;
+    spanel.style.left = Math.max(12, Math.min(br.left + br.width / 2 - w / 2, window.innerWidth - w - 12)) + 'px';
+    spanel.style.bottom = Math.max(12, window.innerHeight - sr.top + 8) + 'px';
+    spanel.style.maxHeight = Math.max(240, Math.min(560, sr.top - 72)) + 'px';
+  }
+
+  function openSettings(btn) {
+    if (spanel) { closeSettings(true); return; }
+    spanel = document.createElement('div');
+    spanel.className = 'cqb-panel cqb-set';
+    spanel.setAttribute('role', 'dialog');
+    spanel.setAttribute('aria-label', '界面优化器设置');
+    document.body.appendChild(spanel);
+    sstate = { btn, root: composerRootOf(btn), available: null, loading: false };
+    btn.setAttribute('aria-expanded', 'true');
+    renderSettings();
+    document.addEventListener('mousedown', onSetDocDown, true);
+    window.addEventListener('resize', positionSettings);
+    document.addEventListener('keydown', onSetKey, true);
+
+    spanel.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    spanel.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el) return;
+      const act = el.dataset.act;
+      const i = el.dataset.i != null ? +el.dataset.i : -1;
+      const list = settings.buttons.slice();
+      if (act === 'up' && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; applySettings({ ...settings, buttons: list }, { save: true }); }
+      else if (act === 'down' && i >= 0 && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; applySettings({ ...settings, buttons: list }, { save: true }); }
+      else if (act === 'remove' && i >= 0) { list.splice(i, 1); applySettings({ ...settings, buttons: list }, { save: true }); }
+      else if (act === 'add') {
+        const a = (sstate.available || []).find((x) => x.id === el.dataset.id) || moduleCatalog().find((x) => x.id === el.dataset.id);
+        if (!a) return;
+        list.push(a.id === SKILLS_ID || CMD_META[a.id] ? a.id : { id: a.id, label: a.label, title: a.title });
+        applySettings({ ...settings, buttons: list }, { save: true });
+      }
+      else if (act === 'reset') applySettings({ ...defaultSettings(), logo: settings.logo }, { save: true });
+      else if (act === 'logo') spanel.querySelector('input[type=file]').click();
+      else if (act === 'logo-reset') applySettings({ ...settings, logo: null }, { save: true });
+      else if (act === 'more') loadCommands();
+    });
+    spanel.addEventListener('change', (e) => {
+      if (e.target.matches('input[name=hideIds]')) applySettings({ ...settings, hideStatusIds: e.target.checked }, { save: true });
+      else if (e.target.matches('input[type=file]')) { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setLogoFromFile(f); }
+    });
+  }
+
+  // 面板里一开始就能加的模块：内置的几个命令 + 技能下拉
+  function moduleCatalog() {
+    const base = Object.entries(CMD_META).map(([id, m]) => ({ id, label: m.label, title: m.title }));
+    return [{ id: SKILLS_ID, label: '技能 ▾', title: '可搜索的技能下拉菜单' }, ...base];
+  }
+
+  const NO_BUTTON = new Set(['delete']);
+  // 从原生「/」菜单读出全部命令（只读不选，草稿会保留）
+  async function loadCommands() {
+    if (!sstate || sstate.loading) return;
+    sstate.loading = true; renderSettings();
+    let got = null;
+    await viaTrigger(sstate.root, '/', async () => {
+      const entries = await waitFor(() => { const o = findOverlay(); const m = o && readMenu(o); return m && m.length ? m : null; }, 1500);
+      if (entries) {
+        got = [];
+        for (const x of entries) {
+          if (x.data && x.data.kind === 'skill') continue;
+          if (typeof x.key !== 'string' || !/^[a-z][a-z0-9-]*$/.test(x.key)) continue;
+          if (NO_BUTTON.has(x.key)) continue; // 不可撤销的命令不做成一点就执行的按钮
+          // 菜单数据里自带中文名称（title）和说明（description），菜单项没渲染出来时也能拿到
+          const d = x.data || {};
+          const lines = x.el ? x.el.innerText.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+          const meta = CMD_META[x.key];
+          got.push({ id: x.key, label: (meta && meta.label) || d.title || lines[0] || x.key, title: d.description || lines.slice(1).join(' ') || (meta && meta.title) || '/' + x.key });
+        }
+      }
+      return false;
+    });
+    if (!sstate) return;
+    sstate.loading = false;
+    if (got && got.length) sstate.available = [{ id: SKILLS_ID, label: '技能 ▾', title: '可搜索的技能下拉菜单' }, ...got];
+    else toast('没能读取命令列表，请稍后再试', sstate.btn);
+    renderSettings();
+  }
+
+  function renderSettings() {
+    if (!spanel) return;
+    const idOf = (b) => (typeof b === 'string' ? b : b.id);
+    const labelOf = (b) => { const id = idOf(b); return id === SKILLS_ID ? { label: '技能 ▾', title: '可搜索的技能下拉菜单', icon: ICON.spark } : cmdOf(b); };
+    const used = new Set(settings.buttons.map(idOf));
+    const n = settings.buttons.length;
+    let h = `<div class="cqb-set-top"><strong>底栏设置</strong><button type="button" class="cqb-link" data-act="reset" title="按钮恢复成 状态、目标、计划、技能">恢复默认</button></div><div class="cqb-list">`;
+    h += `<div class="cqb-head">已添加（从左到右的顺序）</div>`;
+    if (!n) h += `<div class="cqb-empty" style="padding:10px 8px">底栏里还没有按钮，从下面添加</div>`;
+    settings.buttons.forEach((b, i) => {
+      const m = labelOf(b);
+      h += `<div class="cqb-item">${m.icon || ICON.dot}<span class="cqb-t">${esc(m.label)}</span><span class="cqb-d">${esc(m.title)}</span><span class="cqb-tools">`
+        + `<button type="button" class="cqb-ic" data-act="up" data-i="${i}" title="左移" aria-label="左移 ${esc(m.label)}"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>`
+        + `<button type="button" class="cqb-ic" data-act="down" data-i="${i}" title="右移" aria-label="右移 ${esc(m.label)}"${i === n - 1 ? ' disabled' : ''}>${ICON.down}</button>`
+        + `<button type="button" class="cqb-ic" data-act="remove" data-i="${i}" title="从底栏移除" aria-label="移除 ${esc(m.label)}">${ICON.minus}</button></span></div>`;
+    });
+    const avail = (sstate.available || moduleCatalog()).filter((a) => !used.has(a.id));
+    h += `<div class="cqb-head">可添加</div>`;
+    for (const a of avail) {
+      const icon = a.id === SKILLS_ID ? ICON.spark : (CMD_META[a.id] ? CMD_META[a.id].icon : ICON.dot);
+      h += `<div class="cqb-item">${icon}<span class="cqb-t">${esc(a.label)}</span><span class="cqb-d">${esc(a.title)}</span>`
+        + `<button type="button" class="cqb-ic cqb-add" data-act="add" data-id="${esc(a.id)}" title="添加到底栏" aria-label="添加 ${esc(a.label)}">${ICON.plus}</button></div>`;
+    }
+    if (!sstate.available) h += `<div class="cqb-item"><button type="button" class="cqb-link" data-act="more" style="padding-left:0">${sstate.loading ? '正在读取…' : '显示「/」菜单里的全部命令'}</button></div>`;
+    else if (!avail.length) h += `<div class="cqb-empty" style="padding:10px 8px">全部都加上了</div>`;
+    h += `<div class="cqb-head">Logo</div><div class="cqb-logo-row"><span class="cqb-logo-prev">${settings.logo ? `<img src="${esc(settings.logo)}" alt="">` : ICON.logo}</span>`
+      + `<span class="cqb-d">${settings.logo ? '正在使用你的图片' : '默认 logo'}，显示在底栏最右边</span>`
+      + `<button type="button" class="cqb-pill" data-act="logo">更换图片…</button>${settings.logo ? '<button type="button" class="cqb-link" data-act="logo-reset">恢复默认</button>' : ''}</div>`;
+    h += `<div class="cqb-head">其它</div><label class="cqb-check"><span>「状态」卡片里隐藏会话 ID 和聊天 ID</span><input type="checkbox" role="switch" name="hideIds"${settings.hideStatusIds ? ' checked' : ''}></label>`;
+    h += `</div><input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`;
+    const scroll = spanel.querySelector('.cqb-list') ? spanel.querySelector('.cqb-list').scrollTop : 0;
+    spanel.innerHTML = h;
+    spanel.querySelector('.cqb-list').scrollTop = scroll;
+    positionSettings();
+  }
+
+  // 把图片缩成 64×64 的 PNG 存起来（够底栏用，也不会让设置文件变大）
+  function setLogoFromFile(file) {
+    if (file.size > 5 * 1024 * 1024) { toast('图片太大了，请选 5MB 以内的', sstate && sstate.btn); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const S = 64; const c = document.createElement('canvas'); c.width = S; c.height = S;
+        const g = c.getContext('2d');
+        const w = img.naturalWidth || S; const hh = img.naturalHeight || S;
+        const k = Math.max(S / w, S / hh); // 铺满后居中裁切
+        g.drawImage(img, (S - w * k) / 2, (S - hh * k) / 2, w * k, hh * k);
+        applySettings({ ...settings, logo: c.toDataURL('image/png') }, { save: true });
+        toast('logo 已更换', document.querySelector('.cqb-logo-btn'));
+      } catch (e) { toast('这张图片用不了，换一张试试'); }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('读不出这张图片，换一张试试'); };
+    img.src = url;
   }
 
   let raf = 0;
@@ -613,9 +888,11 @@
     onTranslationFailed(keys) { for (const k of keys || []) pending.delete(k); if (panel) renderPanel(); },
     onOverrides(o) { overrides = o || {}; if (panel) renderPanel(); },
     refreshSkills() { skillCache.at = 0; },
+    onSettings(s) { if (s) applySettings(s); },
     destroy() {
       observer.disconnect();
       closePanel(false);
+      closeSettings(false);
       document.querySelectorAll('.cqb-bar,.cqb-toast').forEach((n) => n.remove());
       document.querySelectorAll('[data-cqb-hidden]').forEach((n) => n.removeAttribute('data-cqb-hidden'));
       if (styleEl) styleEl.remove();

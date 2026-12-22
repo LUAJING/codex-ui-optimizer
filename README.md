@@ -11,6 +11,8 @@
 - **计划**：插入「计划」技能，效果和在 `/` 菜单里选「计划」一样。
 - **技能 ▾**：可搜索的技能下拉菜单，中英文都能搜，支持上下键加回车选择。技能按「最近使用 / 我的技能 / 各插件 / 内置」分组，选中后插入原生的技能标签。
 - **自动汉化**：技能名称和说明交给本机的 `codex` 命令行翻译成中文，结果缓存在本地，以后只翻译新出现的技能。
+- **底栏设置**：点底栏最右边的 logo 打开设置面板，可以添加、删减按钮和调整顺序。`/` 菜单里的命令（压缩、侧边、重命名、新聊天、模型……）都能加到底栏上，「技能 ▾」也可以挪位置或去掉。
+- **自定义 logo**：在设置面板里点「更换图片…」，选一张 PNG、JPG、GIF、WebP 或 SVG，就会替换底栏上的 logo；点「恢复默认」换回来。
 - **不会弄丢草稿**：输入框里有草稿时点按钮，会先保存草稿，执行完再原样放回。
 - **自动生效**：登录后在后台运行。不管从哪里打开 Codex，都会自动带上所需的启动参数。
 
@@ -37,7 +39,7 @@ Codex 官方插件可以提供技能、工具和侧边视图，但改不了输�
 ## 安装
 
 ```bash
-git clone <仓库地址> codex-ui-optimizer
+git clone https://github.com/LUAJING/codex-ui-optimizer.git
 cd codex-ui-optimizer
 bin/codex-ui install
 ```
@@ -64,7 +66,22 @@ bin/codex-ui uninstall        # 取消开机自动运行，删除启动器
 
 ## 配置
 
-在 `~/.codex-ui-optimizer/config.json` 里写需要改的项（都是可选的），改完运行 `bin/codex-ui stop` 再 `bin/codex-ui install` 生效：
+### 在界面里设置
+
+点底栏最右边的 logo：
+
+![底栏设置面板](docs/settings.png)
+
+- **已添加**：底栏上现有的按钮，从上到下就是从左到右的顺序。用 ˄ ˅ 调整位置，用 — 移除。
+- **可添加**：点 ＋ 加到底栏最后。默认只列常用的几个，点「显示「/」菜单里的全部命令」会列出当前 Codex 的全部命令。「永久删除聊天」这类不可撤销的命令不会列出来。
+- **Logo**：换成自己的图片。图片会裁成正方形、缩到 64×64 后保存。
+- **恢复默认**：按钮恢复成「状态、目标、计划、技能 ▾」。
+
+这些设置保存在 `~/.codex-ui-optimizer/ui.json`，所有 Codex 窗口同步生效，不用重启。
+
+### 配置文件
+
+其它选项在 `~/.codex-ui-optimizer/config.json` 里改（都是可选的），改完运行 `bin/codex-ui stop` 再 `bin/codex-ui install` 生效：
 
 ```json
 {
@@ -80,9 +97,9 @@ bin/codex-ui uninstall        # 取消开机自动运行，删除启动器
 
 | 配置项 | 说明 |
 | --- | --- |
-| `buttons` | 底栏按钮，可以换成其它斜杠命令，例如 `compact`（压缩）、`side`（侧边）、`rename`（重命名）、`memories`（记忆）、`sketch`（绘图）。也可以写成 `{"id": "compact", "label": "压缩上下文"}` 来自定义文字 |
-| `skillButton` | 是否显示「技能 ▾」 |
-| `hideStatusIds` | 状态卡片里是否隐藏会话 ID 和聊天 ID |
+| `buttons` | 默认的底栏按钮，例如 `compact`（压缩）、`side`（侧边）、`rename`（重命名）。也可以写成 `{"id": "compact", "label": "压缩上下文"}` 来自定义文字。在界面里改过设置后，以界面设置（`ui.json`）为准 |
+| `skillButton` | 默认是否显示「技能 ▾」，同上 |
+| `hideStatusIds` | 默认是否在状态卡片里隐藏会话 ID 和聊天 ID，同上 |
 | `translate` | 是否自动翻译技能 |
 | `model` / `reasoningEffort` | 翻译用的模型和推理强度，默认使用 Codex 默认模型、`low` |
 | `autoRelaunch` | Codex 刚启动且没带端口时，是否自动带端口重开 |
@@ -108,12 +125,12 @@ bin/codex-ui uninstall        # 取消开机自动运行，删除启动器
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/inject.js` | 注入界面的脚本：底栏按钮、技能面板、状态卡片处理、草稿保护 |
-| `src/companion.mjs` | 后台程序：连接 Codex 窗口并注入脚本，处理翻译请求，自动带端口启动 Codex |
+| `src/inject.js` | 注入界面的脚本：底栏按钮、技能面板、底栏设置面板、状态卡片处理、草稿保护 |
+| `src/companion.mjs` | 后台程序：连接 Codex 窗口并注入脚本，处理翻译请求，保存界面设置，自动带端口启动 Codex |
 | `src/translate.mjs` | 调用 `codex exec` 批量翻译，带本地缓存 |
 | `bin/codex-ui` | 安装、启动、停止、卸载 |
 
-本地数据（翻译缓存、日志、配置）都在 `~/.codex-ui-optimizer/`，不会写进仓库。
+本地数据（翻译缓存、日志、配置、界面设置）都在 `~/.codex-ui-optimizer/`，不会写进仓库。
 
 ## 许可证
 

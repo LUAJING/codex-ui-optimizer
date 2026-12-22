@@ -1,6 +1,6 @@
 {
   "name": "codex-ui-optimizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Codex 界面优化器：给 Codex 桌面版输入框底栏加常用按钮和技能下拉菜单，并自动把技能翻译成中文",
   "type": "module",
   "private": true,

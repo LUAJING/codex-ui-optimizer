@@ -56,6 +56,27 @@ const pageConfig = { buttons: CFG.buttons, skillButton: CFG.skillButton, hideSta
 pageConfig.build = fnv(INJECT_SRC + JSON.stringify(pageConfig));
 const BOOT = `window.__CQB_CONFIG = ${JSON.stringify(pageConfig)};\n${INJECT_SRC}`;
 
+// ---------- 界面设置（底栏按钮、logo；在 Codex 里点底栏最右边的 logo 修改） ----------
+const UI_FILE = path.join(DIR, 'ui.json');
+let uiSettings = readJSON(UI_FILE, null);
+function cleanSettings(s) {
+  if (!s || typeof s !== 'object') return null;
+  const buttons = Array.isArray(s.buttons) ? s.buttons.slice(0, 20).map((b) => (typeof b === 'string' ? b
+    : b && typeof b.id === 'string' ? { id: b.id, label: String(b.label || b.id).slice(0, 20), title: String(b.title || '').slice(0, 80) } : null)).filter(Boolean) : undefined;
+  let logo = typeof s.logo === 'string' ? s.logo : null;
+  if (logo && (logo.length > 400000 || !/^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(logo))) logo = null;
+  return { buttons, hideStatusIds: typeof s.hideStatusIds === 'boolean' ? s.hideStatusIds : undefined, logo };
+}
+function saveSettings(s, from) {
+  const clean = cleanSettings(s);
+  if (!clean) return;
+  uiSettings = clean;
+  const tmp = UI_FILE + '.tmp';
+  try { fs.writeFileSync(tmp, JSON.stringify(clean, null, 2)); fs.renameSync(tmp, UI_FILE); } catch (e) { log('保存界面设置失败：' + e.message); return; }
+  log(`已保存界面设置：${(clean.buttons || []).map((b) => (typeof b === 'string' ? b : b.id)).join('、') || '（无按钮）'}${clean.logo ? '，自定义 logo' : ''}`);
+  for (const ss of sessions.values()) if (ss !== from && ss.ready) ss.eval(`window.__cqb && window.__cqb.onSettings && window.__cqb.onSettings(${JSON.stringify(clean)})`).catch(() => {});
+}
+
 // ---------- 翻译 ----------
 const sessions = new Map(); // targetId -> session
 const broadcast = (expr) => { for (const s of sessions.values()) s.eval(expr).catch(() => {}); };
@@ -102,7 +123,7 @@ function listSkillsViaAppServer() {
     const timer = setTimeout(() => { p.kill(); reject(new Error('app-server 超时')); }, 30000);
     p.on('error', (e) => { clearTimeout(timer); reject(e); });
     (async () => {
-      await call('initialize', { clientInfo: { name: 'codex-ui-optimizer', title: 'Codex 界面优化器', version: '0.2.0' } });
+      await call('initialize', { clientInfo: { name: 'codex-ui-optimizer', title: 'Codex 界面优化器', version: '0.3.0' } });
       p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }) + '\n');
       const r = await call('skills/list', { cwds: [HOME], forceReload: false });
       clearTimeout(timer);
@@ -159,6 +180,9 @@ function onBridge(session, payload) {
   try { msg = JSON.parse(payload); } catch { return; }
   if (msg.type === 'hello') {
     session.eval(`window.__cqb && (window.__cqb.onOverrides(${JSON.stringify(overrides())}), window.__cqb.onTranslations(${JSON.stringify(translator ? translator.all() : {})}))`).catch(() => {});
+    if (uiSettings) session.eval(`window.__cqb && window.__cqb.onSettings && window.__cqb.onSettings(${JSON.stringify(uiSettings)})`).catch(() => {});
+  } else if (msg.type === 'saveSettings') {
+    saveSettings(msg.settings, session);
   } else if (msg.type === 'translate') {
     if (!translator) { session.eval(`window.__cqb && window.__cqb.onTranslationFailed(${JSON.stringify((msg.items || []).map((i) => i.key))})`).catch(() => {}); return; }
     const all = translator.all();
